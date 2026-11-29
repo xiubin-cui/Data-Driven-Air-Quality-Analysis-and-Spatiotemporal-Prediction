@@ -199,19 +199,26 @@ class weak_pde(nn.Module):
 
 
 class assemble(nn.Module):
-    def __init__(self, pm2p5, u, v, blh, t2m, d2m, ssrd):
+    def __init__(self, pm2p5, u, v, wind, blh, t2m, d2m, ssrd, lsm, SUPG=False):
         super().__init__()
         self.pm2p5 = pm2p5
         self.u = u
         self.v = v
+        self.wind = wind
         self.blh = blh
         self.t2m = t2m
         self.d2m = d2m
         self.ssrd = ssrd
+        self.lsm = lsm
         self.grid = EarthGrid()
         self.diffusivity = Diffusivity()
         self.source = SourceSink()
         self.weak_pde = weak_pde()
+        self.SUPG = SUPG
+        if SUPG:
+            from SUPG import SUPG as SUPGLayer
+
+            self.supg = SUPGLayer(self)
         # Mass depends only on the grid, so build it once.
         self.register_buffer("mass", self._build_mass())
 
@@ -243,7 +250,7 @@ class assemble(nn.Module):
     def mass_vector(self):
         return self.mass
 
-    def residual_vector(self, C, u, v, K):
+    def residual_vector(self, C, u, v, K, h=d_t):
         # Latitude spacing is uniform, so each orientation has one gradient.
         # All longitudes and latitude bands are one batched matmul.
         pde = self.weak_pde
@@ -294,7 +301,14 @@ class assemble(nn.Module):
                 * g_phi[None, None, :, None]
                 * g_phi[None, None, None, :]
             )
-            return (-(adv + diff) @ cc.unsqueeze(-1)).squeeze(-1)
+            op = adv + diff
+            if self.SUPG:
+                blocks = [
+                    self.supg.SUPG_matrix(uu[i], vv[i], kk[i], vertex[i], base[i], h)
+                    for i in range(uu.shape[0])
+                ]
+                op = op + torch.stack(blocks)
+            return (-op @ cc.unsqueeze(-1)).squeeze(-1)
 
         def place(acc, start, values):
             index = torch.arange(start, start + values.shape[0], device=acc.device)
@@ -330,15 +344,17 @@ class assemble(nn.Module):
         pm2p5 = self._frame(self.pm2p5, t)
         u = self._frame(self.u, t)
         v = self._frame(self.v, t)
+        wind = self._frame(self.wind, t)
         blh = self._frame(self.blh, t)
         t2m = self._frame(self.t2m, t)
         d2m = self._frame(self.d2m, t)
         ssrd = self._frame(self.ssrd, t)
-        K = self.diffusivity(blh, t2m, d2m, ssrd)
-        S = self.source(pm2p5, blh, t2m, d2m, ssrd)
-        return h * (S + self.residual_vector(pm2p5, u, v, K) / self.mass_vector())
+        lsm = self._frame(self.lsm, t)
+        K = self.diffusivity(blh, t2m, d2m, ssrd, wind, lsm)
+        S = self.source(pm2p5, blh, t2m, d2m, ssrd, wind, lsm)
+        return h * (S + self.residual_vector(pm2p5, u, v, K, h) / self.mass_vector())
 
 
 class Model(assemble):
     def C_predict(self, h, t=0):
-        return self._frame(self.pm2p5, t) + self.forward_step(h, t)
+        return (self._frame(self.pm2p5, t) + self.forward_step(h, t)).clamp_min(0)
