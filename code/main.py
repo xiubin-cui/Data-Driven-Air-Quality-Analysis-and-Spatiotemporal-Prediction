@@ -10,7 +10,7 @@ from model import Model, d_t
 from utilize import test_datasets, train_datasets
 
 # One 3-hour frame per step. Change these to match the NetCDF files in datasets/.
-TRAIN = (2022, 1, 2025, 12)
+TRAIN = (2022, 1, 2022, 4)
 # Held-out month for evaluate(). None scores the end of the training series instead.
 EVAL = None
 EVAL_STEPS = 120

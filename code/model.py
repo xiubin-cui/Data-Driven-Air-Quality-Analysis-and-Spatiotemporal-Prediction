@@ -6,8 +6,6 @@ import math
 import numpy as np
 from encoder import SourceSink, Diffusivity
 
-# This is no AI model, don't change the code without my permission
-
 R_EARTH = 6.371e6
 d_lat = 0.75
 d_lon = 0.75
