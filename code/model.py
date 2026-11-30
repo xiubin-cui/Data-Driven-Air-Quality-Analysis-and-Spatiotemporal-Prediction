@@ -228,7 +228,11 @@ class assemble(nn.Module):
                 value = value.values
             value = torch.as_tensor(value)
         if value.ndim >= 3:
-            return value[t]
+            value = value[t]
+        # The full series stays in system RAM. One frame follows the network.
+        device = self.mass.device
+        if value.device != device:
+            value = value.to(device, non_blocking=True)
         return value
 
     def _build_mass(self):
@@ -303,11 +307,8 @@ class assemble(nn.Module):
             )
             op = adv + diff
             if self.SUPG:
-                blocks = [
-                    self.supg.SUPG_matrix(uu[i], vv[i], kk[i], vertex[i], base[i], h)
-                    for i in range(uu.shape[0])
-                ]
-                op = op + torch.stack(blocks)
+                # All latitude bands in one call, like adv and diff above.
+                op = op + self.supg.SUPG_matrix(uu, vv, kk, vertex, base, h)
             return (-op @ cc.unsqueeze(-1)).squeeze(-1)
 
         def place(acc, start, values):

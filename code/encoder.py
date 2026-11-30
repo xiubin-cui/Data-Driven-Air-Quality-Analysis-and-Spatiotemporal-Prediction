@@ -2,7 +2,7 @@ import torch
 from torch import nn
 
 
-def mlp(in_features, out_features, width=16, hidden_layers=3):
+def mlp(in_features, out_features, width=256, hidden_layers=3):
     layers = []
     size = in_features
     for _ in range(hidden_layers):

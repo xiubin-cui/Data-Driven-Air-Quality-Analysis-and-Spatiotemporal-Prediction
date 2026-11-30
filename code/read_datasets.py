@@ -2,9 +2,9 @@ from pathlib import Path
 import xarray as xr
 import pandas as pd
 
-ROOT = Path(__file__).resolve().parents[1]
-ERA5_DIR = ROOT / "data" / "era5_3h_0p75"
-EAC4_DIR = ROOT / "data" / "eac4_pm2p5"
+ROOT = Path(__file__).resolve().parent
+ERA5_DIR = ROOT / "datasets" / "era5_3h_0p75"
+EAC4_DIR = ROOT / "datasets" / "eac4_pm2p5"
 
 
 class DataSet:
@@ -20,6 +20,12 @@ class DataSet:
 
     def read_ERA5(self):
         path = ERA5_DIR / f"era5_3h_0p75_{self.Year:04d}{self.Month:02d}.nc"
+        if not path.exists():
+            raise FileNotFoundError(path)
+        return xr.open_dataset(path)
+
+    def read_lsm(self):
+        path = EAC4_DIR / "lsm.nc"
         if not path.exists():
             raise FileNotFoundError(path)
         return xr.open_dataset(path)
@@ -51,6 +57,13 @@ class DataSet:
         """
 
         ds = self.read_EAC4()
+        try:
+            return ds[list(feature)].load()
+        finally:
+            ds.close()
+
+    def get_lsm_data(self, feature=("lsm",)):
+        ds = self.read_lsm()
         try:
             return ds[list(feature)].load()
         finally:

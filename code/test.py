@@ -18,7 +18,7 @@ from pathlib import Path
 import numpy as np
 import torch
 
-ROOT = Path(__file__).resolve().parents[1]
+ROOT = Path(__file__).resolve().parent
 sys.path.insert(0, str(ROOT))
 
 from encoder import Diffusivity, SourceSink  # noqa: E402
@@ -39,7 +39,9 @@ NLAT, NLON = 241, 480
 def dummy_model():
     """Model on two synthetic frames; only the grid and operators are used."""
     z = torch.zeros(2, NLAT, NLON)
-    return Model(z + 10, z, z, z + 500, z + 285, z + 280, z + 100)
+    return Model(
+        z + 10, z, z, z, z + 500, z + 285, z + 280, z + 100, torch.ones(NLAT, NLON)
+    )
 
 
 def area_weights(net):
@@ -84,8 +86,10 @@ class UnitTests(unittest.TestCase):
         blh, t2m, d2m, ssrd = (
             torch.full((NLAT, NLON), x) for x in (500.0, 285.0, 280.0, 100.0)
         )
-        K = Diffusivity()(blh, t2m, d2m, ssrd)
-        S = SourceSink()(torch.full((NLAT, NLON), 10.0), blh, t2m, d2m, ssrd)
+        wind = torch.zeros(NLAT, NLON)
+        lsm = torch.ones(NLAT, NLON)
+        K = Diffusivity()(blh, t2m, d2m, ssrd, wind, lsm)
+        S = SourceSink()(torch.full((NLAT, NLON), 10.0), blh, t2m, d2m, ssrd, wind, lsm)
         self.assertEqual(tuple(K.shape), (NLAT, NLON))
         self.assertTrue(bool((K > 0).all()))
         self.assertEqual(tuple(S.shape), (NLAT, NLON))
@@ -137,7 +141,7 @@ class FunctionalTests(unittest.TestCase):
         self.assertEqual(tuple(data.pm2p5.shape), (248, NLAT, NLON))
         self.assertEqual(len(data), 247)
         inputs, target = data[10]
-        self.assertEqual(len(inputs), 7)
+        self.assertEqual(len(inputs), 9)
         for field in inputs:
             self.assertEqual(tuple(field.shape), (NLAT, NLON))
         self.assertTrue(torch.equal(target, data.pm2p5[11]))
