@@ -469,16 +469,21 @@ This section traces how the program actually runs in memory so you can mentally 
 When running `python code/main.py`, execution starts at `code/main.py:262-263` and proceeds strictly in order:
 
 1. **Seed & Compute Device (`code/main.py:219-220`):** Fixes PyTorch RNG seed to `0` (`torch.manual_seed(0)`) and picks `"cuda"` if available, else `"cpu"`.
+
 2. **Data & Model Construction (`code/main.py:221`):** `load_model(TRAIN, device)` instantiates `train_datasets(*TRAIN)` (printing frames, steps, grid shape, and `PM2.5` min/max) and unpacks the 9 tensors into `Model(*data(), SUPG=True).to(device)` (`code/main.py:28-38`):
    - `EarthGrid()` builds `(241, 480)` radian coordinates `phi`, `theta` and Cartesian `(x, y, z)` (`code/model.py:16-44`).
    - `Diffusivity()` and `SourceSink()` initialize `(241, 480)` zero scale matrices and 3-hidden-layer **width-256** MLPs (`code/encoder.py:5-64`).
    - `weak_pde()` builds triangular mesh vertex/area buffers (`code/model.py:93-96`).
    - `SUPG(self)` precomputes grid spacings and triangle reference gradients `grad_north`, `grad_south` (`code/SUPG.py:7-19`).
    - `_build_mass()` integrates lumped cell surface areas across all non-degenerate triangles and stores `self.mass` `(241, 480)` (`code/model.py:221, 236-250`).
-3. **Adaptive Learning Rates & Optimizer (`code/main.py:223-239`):** `learning_rates(net)` runs frame `0` through both encoders (with `@torch.no_grad()`) and calculates initial step caps (`source_lr`, `lambda_lr`, `k_lr`) so the first Adam update does not move concentration or diffusivity abruptly (`code/main.py:164-185`). It then configures `torch.optim.Adam` with 4 parameter groups (encoder MLPs fixed at `lr = 1e-5`) and logs device, encoder width (`256`), start frames, rollout steps, and learning rates.
-4. **Sequential Rollout Training Loop (`code/main.py:241`):** `train(net, opt)` steps chronologically from `t = 0` to `nstart - 1` (`pm2p5.shape[0] - ROLLOUT_STEPS`), rolling out `ROLLOUT_STEPS` 3-hour steps from frame `t`, optimizing `prediction_loss`, and printing `LOG_WINDOW`-step sliding averages every 50 steps (`code/main.py:188-215`).
-5. **Scale Reporting & Evaluation (`code/main.py:242-254`):** Prints non-zero cell counts in `source_scale`, `lambda_scale`, and `k_scale`. Then `evaluate(net, "eval train-tail", tail=True)` scores the last `EVAL_STEPS` (120) start frames (or loads `EVAL` months if `EVAL` is set).
-6. **Checkpoint Serialization (`code/main.py:256-259`):** Saves `{"model": net.state_dict(), "months": TRAIN}` to `code/checkpoint.pt`.
+   
+2. **Adaptive Learning Rates & Optimizer (`code/main.py:223-239`):** `learning_rates(net)` runs frame `0` through both encoders (with `@torch.no_grad()`) and calculates initial step caps (`source_lr`, `lambda_lr`, `k_lr`) so the first Adam update does not move concentration or diffusivity abruptly (`code/main.py:164-185`). It then configures `torch.optim.Adam` with 4 parameter groups (encoder MLPs fixed at `lr = 1e-5`) and logs device, encoder width (`256`), start frames, rollout steps, and learning rates.
+
+3. **Sequential Rollout Training Loop (`code/main.py:241`):** `train(net, opt)` steps chronologically from `t = 0` to `nstart - 1` (`pm2p5.shape[0] - ROLLOUT_STEPS`), rolling out `ROLLOUT_STEPS` 3-hour steps from frame `t`, optimizing `prediction_loss`, and printing `LOG_WINDOW`-step sliding averages every 50 steps (`code/main.py:188-215`).
+
+4. **Scale Reporting & Evaluation (`code/main.py:242-254`):** Prints non-zero cell counts in `source_scale`, `lambda_scale`, and `k_scale`. Then `evaluate(net, "eval train-tail", tail=True)` scores the last `EVAL_STEPS` (120) start frames (or loads `EVAL` months if `EVAL` is set).
+
+5. **Checkpoint Serialization (`code/main.py:256-259`):** Saves `{"model": net.state_dict(), "months": TRAIN}` to `code/checkpoint.pt`.
 
 ---
 
@@ -578,19 +583,9 @@ Suppose at `t = 1` the plume actually moved 1 grid cell east (`target = 48.0` in
 
 ---
 
-### 6.3 Error Handling and Logging
-
-- **Logging mechanism:** There is no log file or `logging` module; all status updates are printed directly to standard output with `flush=True` (`code/main.py:32-37, 153-156, 211-215, 234-258`).
-- **Diagnostic cadence:** Training logs track a `LOG_WINDOW = 50` step sliding average (`collections.deque(maxlen=50)`) printed at `step 0`, every 50 steps (`t % LOG_WINDOW == 0`), and on the final step (`t + 1 == nstart`).
-- **Troubleshooting:** If training aborts with `FloatingPointError("nonfinite loss at step t")`, inspect the preceding printed `loss`, `neg`, and `h1` values to see whether scales drifted negative (`neg > 0`) or spatial gradients exploded (`h1` spiking) within the last 50 steps.
-
----
-
 ## 7. Core Functions, Classes, and Modules
 
 Functions and classes below are ordered by **architectural centrality and call frequency**.
-
----
 
 ### 7.1 `Model` and `assemble` (`code/model.py:199-359`)
 

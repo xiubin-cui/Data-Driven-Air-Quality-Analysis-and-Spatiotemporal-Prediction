@@ -72,8 +72,10 @@ class UnitTests(unittest.TestCase):
         """Model.mass (lumped node areas) is positive and sums to 4*pi*R^2 (rel. error < 1e-4)."""
         net = dummy_model()
         self.assertEqual(tuple(net.mass.shape), (NLAT, NLON))
+        # Every node (including poles) must have positive lumped area so 1/mass never divides by 0.
         self.assertTrue(bool((net.mass > 0).all()))
         sphere = 4 * math.pi * R_EARTH**2
+        # 3-point quadrature on 229,440 triangles should match the exact sphere area within 0.01%.
         self.assertLess(abs(float(net.mass.sum()) - sphere) / sphere, 1e-4)
 
     def test_UT5_constant_field_residual(self):
@@ -83,6 +85,7 @@ class UnitTests(unittest.TestCase):
         u = torch.randn(NLAT, NLON) * 10
         v = torch.randn(NLAT, NLON) * 10
         K = torch.rand(NLAT, NLON) * 1e4
+        # Constant-state consistency: (A + D) * 1 = 0, so a uniform field has ~0 transport residual.
         flat = net.residual_vector(
             torch.full((NLAT, NLON), 7.0, dtype=torch.float64), u, v, K
         )

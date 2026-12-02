@@ -76,10 +76,10 @@ where:
 - $K(\theta, \phi, t) > 0$ ($\text{m}^2\,\text{s}^{-1}$) is the scalar isotropic ==horizontal eddy diffusivity==,
 - $S(\theta, \phi, t) \in \mathbb{R}$ ($\mu\text{g}\,\text{m}^{-3}\,\text{s}^{-1}$) is the ==net local source/sink rate== ($S > 0$: emission or secondary formation; $S < 0$: dry/wet deposition or chemical loss; $S = 0$: pure transport).
 
-Physically, the three spatial and reactive processes play distinct roles: 
+Physically, the three spatial and reactive processes play distinct roles:
 
 1. **advection** $\mathbf{u} \cdot \nabla_S C$ governs directional transport by the resolved horizontal wind
-2. **diffusion** $\nabla_S \cdot (K \nabla_S C)$ models sub-grid turbulent redistribution with space–time-varying mixing strength $K$; 
+2. **diffusion** $\nabla_S \cdot (K \nabla_S C)$ models sub-grid turbulent redistribution with space–time-varying mixing strength $K$;
 3. **source/sink term** $S$ aggregates local production and removal. In the structured production–removal formulation (Section 3.2), $S$ is explicitly decomposed into a non-negative production rate and a first-order linear removal sink:
 
 $$

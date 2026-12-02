@@ -1,3 +1,10 @@
+"""Training, autoregressive rollout, evaluation, and checkpointing entry point.
+
+Ties together data loading (utilize.py), neural closures (encoder.py),
+the spherical FEM+SUPG solver (model.py, SUPG.py), and metrics (evaluation.py).
+See docs/project-report.md (Section 2.2, 3.1 & 4.1) and docs/theory-cxb.md (Section 5).
+"""
+
 from collections import deque
 from pathlib import Path
 
@@ -14,8 +21,8 @@ TRAIN = (2022, 1, 2022, 4)
 # Held-out month for evaluate(). None scores the end of the training series instead.
 EVAL = None
 EVAL_STEPS = 120
-ROLLOUT_STEPS = 1
-LOG_WINDOW = 50
+ROLLOUT_STEPS = 1  # Number of 3-hour autoregressive steps per training update
+LOG_WINDOW = 50  # Sliding-window size for console metric averaging
 SCORE_KEYS = ("l2", "h1", "rmse", "mae", "nmb", "r2")
 
 
@@ -35,6 +42,7 @@ def load_model(months, device, split="train"):
         f"pm2.5 [{float(conc.min()):.2f}, {float(conc.max()):.2f}] ug/m3",
         flush=True,
     )
+    # Enable SUPG streamline stabilization to prevent ripples in high-wind regions.
     return Model(*data(), SUPG=True).to(device)
 
 
@@ -69,6 +77,7 @@ def advance(net, conc, t):
     )
     K = net.diffusivity(blh, t2m, d2m, ssrd, wind, lsm)
     S = net.source(conc, blh, t2m, d2m, ssrd, wind, lsm)
+    # Forward Euler: C^{n+1} = max(C^n + dt * (S + M^-1 * r), 0).
     return (
         conc + d_t * (S + net.residual_vector(conc, u, v, K, d_t) / net.mass)
     ).clamp_min(0)
@@ -86,6 +95,7 @@ def rollout(net, t):
         conc = advance(net, conc, t + k)
         preds.append(conc)
     preds = torch.stack(preds)
+    # Match target device/dtype to preds (CPU RAM -> GPU if training on CUDA).
     return preds, net.pm2p5[t + 1 : t + 1 + ROLLOUT_STEPS].to(preds)
 
 
@@ -158,6 +168,7 @@ def evaluate(net, label, tail=False):
 
 
 def rms(value):
+    """Root-mean-square magnitude, clamped below at 1e-3 to avoid division by zero."""
     return value.float().pow(2).mean().sqrt().clamp_min(1e-3)
 
 
@@ -174,6 +185,8 @@ def learning_rates(net):
     ).to(src.encoder[0].weight)
     y_L, y_lam = src.encoder(x).unbind(-1)
     y_K = net.diffusivity.encoder(x).squeeze(-1)
+    # Derivative of softplus(-4) and sigmoid(-4) both use opened = sigmoid(-4);
+    # for sigmoid, d/dz sigmoid(z) = sigmoid(z) * (1 - sigmoid(z)).
     opened = torch.sigmoid(y_L.new_tensor(-src.raw_bias))
     lam_sens = (
         net.pm2p5[0].to(y_lam) * src.max_removal * opened * (1.0 - opened) * y_lam
@@ -186,19 +199,28 @@ def learning_rates(net):
 
 
 def train(net, opt):
+    """Stream chronologically through start frames, updating scales and MLPs."""
     nstart = start_frames(net)
+
     # Cell area divided by the surface area of the Earth. Sums to 1.
     weight = net.mass / net.mass.sum()
     params = [p for group in opt.param_groups for p in group["params"]]
     score = scorer(net)
+
+    # deque(maxlen=LOG_WINDOW) keeps a fixed-size sliding window of recent steps.
     history = {key: deque(maxlen=LOG_WINDOW) for key in ("loss", "neg", *SCORE_KEYS)}
+
     for t in range(nstart):
         pred, target = rollout(net, t)
         loss, penalty = prediction_loss(pred, target, weight, net)
         if not torch.isfinite(loss):
             raise FloatingPointError(f"nonfinite loss at step {t}")
+
+        # set_to_none=True avoids zero-filling gradient buffers for slightly lower overhead.
         opt.zero_grad(set_to_none=True)
         loss.backward()
+
+        # Cap total L2 gradient norm at 1.0 to stabilize sharp plume spikes.
         torch.nn.utils.clip_grad_norm_(params, 1.0)
         opt.step()
 
@@ -206,6 +228,7 @@ def train(net, opt):
         scores = score(pred[-1], target[-1])
         for key, value in {"loss": loss, "neg": penalty, **scores}.items():
             history[key].append(float(value.detach()))
+
         if t % LOG_WINDOW == 0 or t + 1 == nstart:
             mean = {key: sum(values) / len(values) for key, values in history.items()}
             print(
@@ -222,6 +245,7 @@ def main():
 
     source_lr, lambda_lr, k_lr = learning_rates(net)
     encoders = [*net.source.encoder.parameters(), *net.diffusivity.encoder.parameters()]
+    # Separate Adam param groups: per-cell scales get adaptive LRs, shared MLPs use 1e-5.
     opt = torch.optim.Adam(
         [
             *(

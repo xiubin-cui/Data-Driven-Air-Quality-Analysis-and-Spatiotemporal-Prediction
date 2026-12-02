@@ -1,3 +1,11 @@
+"""Continuous spherical PDE norms (L2, H1) and area-weighted ML metrics.
+
+Evaluating a global 0.75-degree grid without surface-area weights would let
+tiny polar cells dominate equatorial cells. All metrics here weight by true
+spherical surface area (via edge-midpoint quadrature or lumped mass) in float64.
+See docs/project-report.md (Section 2.1 & 3.1).
+"""
+
 import torch
 
 from model import R_EARTH, Model
@@ -18,11 +26,14 @@ def _gradient_integral(e_A, e_B, e_C, gap, delta_theta, alpha, beta):
     rule collapses to alpha (∂e/∂θ)^2 + beta (∂e/∂φ)^2. R has cancelled.
     """
     de_dtheta = (e_B - e_A) / delta_theta
+    # North-based triangles (gap < 0) have C above/south of A; south-based (gap > 0) have C above B.
     de_dphi = torch.where(gap < 0, (e_C - e_A) / gap, (e_C - e_B) / gap)
     return alpha * de_dtheta.square() + beta * de_dphi.square()
 
 
 class L2Norm:
+    """Global continuous L2 norm: sqrt(∫_{S^2_R} |C|^2 dA)."""
+
     def __init__(self, model: Model):
         self.model = model
         theta = model.grid.theta
@@ -34,6 +45,7 @@ class L2Norm:
         self.w_south, _ = self._edge_weights(north, south)
 
     def _edge_weights(self, vertex_lat, base_lat):
+        """Spherical quadrature weights W_T * cos(phi) for base AB and midpoints BC, CA."""
         delta_phi = (vertex_lat - base_lat).abs()
         weight = R_EARTH**2 * self.delta_theta * delta_phi / 6
         w_base = weight * torch.cos(base_lat)
@@ -52,6 +64,7 @@ class L2Norm:
         w_south = self.w_south.to(device=C.device)
         w_mid = self.w_mid.to(device=C.device)
 
+        # Periodic east neighbor for every column; slice each cell into NW and SE triangles.
         east = torch.roll(C, shifts=-1, dims=-1)
         nw, sw = C[..., :-1, :], C[..., 1:, :]
         ne, se = east[..., :-1, :], east[..., 1:, :]
@@ -68,6 +81,8 @@ class L2Norm:
 
 
 class H1Seminorm:
+    """Global continuous H1 seminorm: sqrt(∫_{S^2_R} |grad_S C|^2 dA), measuring gradient sharpness."""
+
     def __init__(self, model: Model):
         self.model = model
         theta = model.grid.theta
@@ -134,6 +149,7 @@ class ml_errors:
     """Area-weighted RMSE, MAE, NMB, and R²."""
 
     def __init__(self, model: Model):
+        # Normalized lumped node areas: sum(weight) == 1.0 over the entire globe.
         mass = model.mass.detach().to(dtype=torch.float64)
         self.weight = mass / mass.sum()
 
@@ -150,6 +166,7 @@ class ml_errors:
         return {
             "rmse": mse.sqrt(),
             "mae": (w * error.abs()).sum(),
+            # Normalized Mean Bias (%) measures systematic over/under-prediction.
             "nmb": 100 * (w * error).sum() / mean,
             "r2": 1 - mse / variance,
         }

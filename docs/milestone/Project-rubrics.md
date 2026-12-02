@@ -56,6 +56,7 @@ We will ask about some of these:
 | **Testing**              | What does this test check? What is not tested?                                                 | 2      |
 | **Decisions and agents** | Why did you choose this design over another? When was the agent wrong, and how did you notice? | 2      |
 
+
 Each area is scored **2** (clear and correct), **1** (partly), or **0** (cannot explain).
 
 ---
