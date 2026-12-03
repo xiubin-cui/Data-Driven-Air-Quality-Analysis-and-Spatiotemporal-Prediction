@@ -125,8 +125,6 @@ time       latitude longitude                     ...
 
 ## Usage
 
-Neither [code/main.py](code/main.py) nor [code/read_datasets.py](code/read_datasets.py) exposes CLI flags (`argparse` is not used). Workflows are executed directly via the scripts or by importing the Python modules from `code/`.
-
 ### 1. Train and Evaluate the Hybrid Model
 
 Run the full chronological training loop over `TRAIN = (2022, 1, 2022, 4)` (`959` 3-hour transitions) and save [code/checkpoint.pt](code/checkpoint.pt):

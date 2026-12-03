@@ -1,4 +1,4 @@
-## [DSC-200 Project Update](https://docs.google.com/document/d/1uvE_qsnB6dIca7GrVrWV3w939nCY6ZbY/edit)
+## DSC-200 Project Update
 
 ### **Group**
 

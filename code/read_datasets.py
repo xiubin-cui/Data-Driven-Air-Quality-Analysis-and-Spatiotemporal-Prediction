@@ -38,7 +38,7 @@ class DataSet:
 
     def read_lsm(self):
         # Static land-sea mask (241 x 480, values in [0, 1] from ocean to land).
-        path = ROOT / "data" / "lsm.nc"
+        path = EAC4_DIR / "lsm.nc"
         if not path.exists():
             raise FileNotFoundError(path)
         return xr.open_dataset(path)
